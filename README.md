@@ -2,7 +2,7 @@
 
 Imprezowa gra słowna na jeden telefon. Wszyscy poza impostorem widzą to samo tajne słowo. Telefon krąży z rąk do rąk, każdy sprawdza swoją rolę, a potem rozmawiacie i szukacie impostora.
 
-**Adres gry:** `https://<twój-login>.github.io/impostor/` (dokładny adres pojawi się w *Settings → Pages* po pierwszej publikacji).
+**Adres gry: https://jbarszcz1.github.io/impostor-game/**
 
 Gra to zwykła statyczna strona (HTML, CSS, JavaScript) bez serwera, kont i reklam. Wszystkie dane (gracze, ustawienia, słowa) zostają tylko na telefonie.
 
@@ -54,13 +54,14 @@ npx serve -l 8080 .
 
 Potem otwórz `http://localhost:8080`.
 
-## Publikacja (jednorazowo)
+## Publikacja
 
-Gra publikuje się sama przez GitHub Actions (`.github/workflows/pages.yml`) po każdym wypchnięciu zmian na gałąź `main`. Przy pierwszym razie:
+Gra publikuje się sama przez GitHub Actions (`.github/workflows/pages.yml`) po każdym wypchnięciu zmian na gałąź `main`. Workflow najpierw uruchamia testy logiki, więc wersja z błędem w losowaniu nie trafi na telefon. Postęp widać w zakładce **Actions** repozytorium.
 
-1. Repozytorium musi być **publiczne**, bo darmowy GitHub Pages tego wymaga. Nie ma w nim żadnych prywatnych danych: imiona graczy i własne słowa zostają tylko na telefonie.
-2. W repozytorium wejdź w **Settings → Pages** i w **Build and deployment → Source** wybierz **GitHub Actions**.
-3. W zakładce **Actions** uruchom ponownie workflow „Publikacja na GitHub Pages” albo wypchnij dowolną zmianę. Adres gry pojawi się w *Settings → Pages*.
+Ustawienia, których to wymaga, są już zrobione:
+
+- Repozytorium jest **publiczne**, bo darmowy GitHub Pages tego wymaga. Nie ma w nim żadnych prywatnych danych: imiona graczy i własne słowa zostają tylko na telefonie.
+- W **Settings → Pages → Build and deployment → Source** jest wybrane **GitHub Actions**. Gdyby kiedyś trzeba było ustawić to od nowa, wystarczy wybrać tam tę opcję i w zakładce **Actions** uruchomić ponownie workflow „Publikacja na GitHub Pages”.
 
 ## Aktualizacja gry
 
@@ -81,11 +82,11 @@ Te testy sprawdzają losowania (równomierność impostorów i osoby zaczynając
 Test w przeglądarce (Playwright, Chromium, ekran 360 px) rozgrywa pełne rundy i sprawdza prywatność ról, zapis danych, import oraz działanie offline. Gra musi być serwowana z podkatalogu, tak jak na GitHub Pages:
 
 ```bash
-mkdir -p /tmp/site && ln -sfn "$PWD" /tmp/site/impostor && (cd /tmp/site && python3 -m http.server 8080)
+mkdir -p /tmp/site && ln -sfn "$PWD" /tmp/site/impostor-game && (cd /tmp/site && python3 -m http.server 8080)
 ```
 
 ```bash
-BASE=http://localhost:8080/impostor/ node test/e2e.cjs
+BASE=http://localhost:8080/impostor-game/ node test/e2e.cjs
 ```
 
 ## Struktura
@@ -101,7 +102,7 @@ BASE=http://localhost:8080/impostor/ node test/e2e.cjs
 
 - **Publikacja** idzie przez GitHub Actions zamiast prosto z gałęzi, bo dzięki temu każda wersja dostaje nowy numer w service workerze i telefony nie zostają przy starej wersji.
 - **Service worker** jest napisany ręcznie, bez biblioteki PWA. Jest krótki, a nowa wersja pobiera pliki z dopiskiem `?v=…`, żeby ominąć pamięć podręczną GitHub Pages.
-- **Odkrywanie roli** to przytrzymanie karty, zgodnie z planem. Na iOS wyłączone jest zaznaczanie tekstu i menu przytrzymania. Dodatkowo przez pół sekundy po zmianie ekranu stuknięcia są ignorowane, a karta zakrywa się po wyjściu z aplikacji, po cofnięciu i po odświeżeniu.
+- **Odkrywanie roli** to przytrzymanie karty, zgodnie z planem. Na iOS wyłączone jest zaznaczanie tekstu i menu przytrzymania. Dodatkowo przez pół sekundy po zmianie ekranu stuknięcia są ignorowane, a karta zakrywa się po wyjściu z aplikacji, po cofnięciu i po odświeżeniu. Na zakrytej karcie widać imię jej właściciela, więc nikt nie odkryje cudzej karty przez pomyłkę, nawet gdy poprzednia osoba zapomni stuknąć „Gotowe”.
 - **Eksport** ma trzy drogi: pobranie pliku, udostępnienie pliku i kopiowanie tekstu. W grze z ekranu głównego na iOS pobieranie bywa zawodne.
 - **Losowanie słowa:** gra losuje najpierw kategorię (równomiernie spośród tych, które mają jeszcze nieużyte słowa), a potem słowo z tej kategorii. Dzięki temu w trybie „Losowo” każda kategoria trafia się równie często, niezależnie od liczby słów.
 - **Liczba impostorów** może wynosić najwyżej ⌊(gracze − 1) / 2⌋, np. 1 przy 3–4 graczach i 4 przy 10 graczach.

@@ -1,10 +1,10 @@
 // Test w przeglądarce (Playwright, Chromium): pełne rundy, prywatność ról, zapis, offline.
-// Uruchomienie: serwer statyczny pod BASE (np. http://localhost:8080/impostor/), potem
-//   BASE=http://localhost:8080/impostor/ node test/e2e.cjs
+// Uruchomienie: serwer statyczny pod BASE (np. http://localhost:8080/impostor-game/), potem
+//   BASE=http://localhost:8080/impostor-game/ node test/e2e.cjs
 const { chromium } = require('playwright');
 const assert = require('assert/strict');
 
-const BASE = process.env.BASE || 'http://localhost:8080/impostor/';
+const BASE = process.env.BASE || 'http://localhost:8080/impostor-game/';
 const SHOTS = process.env.SHOTS || '';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOCK = 650; // blokada po zmianie ekranu to 500 ms

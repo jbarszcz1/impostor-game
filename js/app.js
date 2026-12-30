@@ -307,11 +307,20 @@ function viewPass() {
 
 function viewReveal() {
   const r = S.round;
+  const name = esc(r.players[r.idx]);
+  // Imię na zakrytej karcie: gdy ktoś zapomni stuknąć „Gotowe”, następna osoba
+  // widzi, że to nie jej karta, i nie odkryje jej przez pomyłkę.
   return `<div class="game">
-    ${gameTop(esc(r.players[r.idx]))}
+    ${gameTop(`Gracz ${r.idx + 1} z ${r.players.length}`)}
     <div class="center">
-      <div id="card" class="card" role="button" aria-label="Przytrzymaj, aby zobaczyć swoją rolę">
-        <div class="card-cover"><span class="lock">●●●</span><b>Przytrzymaj kartę</b><small>Puść, aby ją zakryć</small></div>
+      <div id="card" class="card" role="button" aria-label="Karta gracza ${name}. Przytrzymaj, aby zobaczyć rolę">
+        <div class="card-cover">
+          <small class="flabel">Karta gracza</small>
+          <b class="cover-name">${name}</b>
+          <span class="lock">●●●</span>
+          <b>Przytrzymaj kartę</b>
+          <small>Tylko jeśli to Ty. Puść, aby zakryć.</small>
+        </div>
         <div class="card-face" id="face"></div>
       </div>
     </div>
