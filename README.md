@@ -1,1 +1,108 @@
-# impostor-game
+# Impostor
+
+Imprezowa gra słowna na jeden telefon. Wszyscy poza impostorem widzą to samo tajne słowo. Telefon krąży z rąk do rąk, każdy sprawdza swoją rolę, a potem rozmawiacie i szukacie impostora.
+
+**Adres gry:** `https://<twój-login>.github.io/impostor/` (dokładny adres pojawi się w *Settings → Pages* po pierwszej publikacji).
+
+Gra to zwykła statyczna strona (HTML, CSS, JavaScript) bez serwera, kont i reklam. Wszystkie dane (gracze, ustawienia, słowa) zostają tylko na telefonie.
+
+## Jak grać
+
+1. Dodaj co najmniej 3 graczy. Lista zostaje zapamiętana.
+2. W **Ustawieniach** wybierz kategorie (*Losowo* albo *Wybrane*), liczbę impostorów i to, co widzi impostor.
+3. **Rozpocznij grę.** Ekran mówi, komu podać telefon. Ta osoba stuka „To ja – pokaż kartę” i **przytrzymuje kartę**: rola jest widoczna tylko, dopóki trzyma palec. Potem „Gotowe – podaj dalej”.
+4. Po rozdaniu gra losuje, kto zaczyna rozmowę.
+5. Na koniec **przytrzymajcie** przycisk „Sprawdź, kto był impostorem”. Zwykłe stuknięcie nie wystarczy, więc nie pokaże się przypadkiem.
+6. „Nowa runda” losuje od razu od nowa. „Gracze i ustawienia” wraca do listy graczy.
+
+## Dodanie do ekranu głównego
+
+Najpierw otwórz grę raz z internetem. Potem działa też w trybie samolotowym.
+
+**Android (Chrome):** otwórz adres gry, stuknij menu **⋮**, a potem **Dodaj do ekranu głównego** lub **Zainstaluj aplikację**.
+
+**iPhone / iPad (Safari):** otwórz adres gry, stuknij **Udostępnij** (kwadrat ze strzałką), wybierz **Do ekranu początkowego**, a potem **Dodaj**.
+
+> **Uwaga dla iOS:** Safari i gra dodana do ekranu początkowego mają **osobne dane**. Graczy i słowa dodane w Safari trzeba przenieść: w Safari *Słowa i kategorie → Pokaż eksport jako tekst → Kopiuj*, a potem w grze z ekranu początkowego *Importuj z wklejonego tekstu*. Najprościej dodać grę do ekranu od razu i używać tylko jej.
+
+## Kopia zapasowa i przenoszenie słów
+
+W **Słowa i kategorie → Kopia zapasowa**:
+
+- **Pobierz plik z eksportem:** zapisuje plik `impostor-slowa-RRRR-MM-DD.json`.
+- **Udostępnij plik:** wysyła plik np. do Plików, na Dysk albo do wiadomości. Przydaje się, gdy pobieranie nie działa, na przykład w grze z ekranu głównego na iOS.
+- **Pokaż eksport jako tekst → Kopiuj tekst:** tekst można wkleić np. do notatek.
+- **Importuj z pliku** albo **z wklejonego tekstu:** gra najpierw sprawdza dane, a potem pyta, czy dołączyć je do obecnych słów, czy je zastąpić. Uszkodzony lub obcy plik niczego nie zmienia.
+
+Eksport zawiera kategorie i słowa, bez imion graczy.
+
+## Słowa i kategorie
+
+- Gotowa baza: 8 kategorii po 30 słów, każde z podpowiedzią.
+- Możesz dodawać, edytować i usuwać słowa i kategorie. „Wklej wiele słów naraz” przyjmuje jedno słowo w wierszu, a podpowiedź opcjonalnie po średniku: `Pies; Spacer`.
+- Słowa nie powtarzają się, dopóki nie wyczerpie się pula z wybranych kategorii.
+- Pustej kategorii nie da się wybrać do gry.
+- **Uzupełnij gotowe słowa** dopisuje brakujące gotowe kategorie i słowa, np. po aktualizacji gry. Twoich słów nie usuwa.
+
+## Uruchomienie na komputerze
+
+Potrzebny jest dowolny serwer statycznych plików. Service worker nie działa po otwarciu pliku `index.html` bezpośrednio z dysku.
+
+```bash
+npx serve -l 8080 .
+```
+
+Potem otwórz `http://localhost:8080`.
+
+## Publikacja (jednorazowo)
+
+Gra publikuje się sama przez GitHub Actions (`.github/workflows/pages.yml`) po każdym wypchnięciu zmian na gałąź `main`. Przy pierwszym razie:
+
+1. Repozytorium musi być **publiczne**, bo darmowy GitHub Pages tego wymaga. Nie ma w nim żadnych prywatnych danych: imiona graczy i własne słowa zostają tylko na telefonie.
+2. W repozytorium wejdź w **Settings → Pages** i w **Build and deployment → Source** wybierz **GitHub Actions**.
+3. W zakładce **Actions** uruchom ponownie workflow „Publikacja na GitHub Pages” albo wypchnij dowolną zmianę. Adres gry pojawi się w *Settings → Pages*.
+
+## Aktualizacja gry
+
+1. Zmień pliki i wypchnij je na `main`. GitHub Actions uruchomi testy i opublikuje nową wersję. Do pliku `sw.js` trafi wtedy nowy numer wersji, czyli skrót commita.
+2. Na telefonie przy następnym otwarciu gra pobierze nową wersję w tle. Na ekranie startowym pojawi się pasek **„Jest nowa wersja gry. Odśwież”**. Gra nie przeładowuje się sama w trakcie rundy.
+3. Aktualizacja nie kasuje graczy, ustawień ani słów. Gotowa baza jest kopiowana do pamięci telefonu tylko przy pierwszym uruchomieniu, więc zmiany w pliku `js/words.js` nie nadpisują Twoich słów. Nowe gotowe słowa dodasz przyciskiem *Uzupełnij gotowe słowa*.
+
+GitHub Pages może trzymać stare pliki w pamięci podręcznej do około 10 minut, więc nowa wersja może pojawić się z małym opóźnieniem.
+
+## Testy
+
+```bash
+node --test test/game.test.mjs
+```
+
+Te testy sprawdzają losowania (równomierność impostorów i osoby zaczynającej, test chi-kwadrat), tryby kategorii, brak powtórzeń, limity, walidację, eksport i import.
+
+Test w przeglądarce (Playwright, Chromium, ekran 360 px) rozgrywa pełne rundy i sprawdza prywatność ról, zapis danych, import oraz działanie offline. Gra musi być serwowana z podkatalogu, tak jak na GitHub Pages:
+
+```bash
+mkdir -p /tmp/site && ln -sfn "$PWD" /tmp/site/impostor && (cd /tmp/site && python3 -m http.server 8080)
+```
+
+```bash
+BASE=http://localhost:8080/impostor/ node test/e2e.cjs
+```
+
+## Struktura
+
+- `index.html`, `css/style.css`: strona i wygląd.
+- `js/app.js`: ekrany i obsługa dotyku.
+- `js/game.js`: logika gry (losowanie, walidacja, import). Nie zależy od strony, więc da się ją testować w Node.
+- `js/words.js`: gotowa baza słów.
+- `js/storage.js`: zapis w `localStorage`.
+- `sw.js`, `manifest.webmanifest`, `icons/`: działanie offline i dodawanie do ekranu głównego.
+
+## Zmiany względem planu
+
+- **Publikacja** idzie przez GitHub Actions zamiast prosto z gałęzi, bo dzięki temu każda wersja dostaje nowy numer w service workerze i telefony nie zostają przy starej wersji.
+- **Service worker** jest napisany ręcznie, bez biblioteki PWA. Jest krótki, a nowa wersja pobiera pliki z dopiskiem `?v=…`, żeby ominąć pamięć podręczną GitHub Pages.
+- **Odkrywanie roli** to przytrzymanie karty, zgodnie z planem. Na iOS wyłączone jest zaznaczanie tekstu i menu przytrzymania. Dodatkowo przez pół sekundy po zmianie ekranu stuknięcia są ignorowane, a karta zakrywa się po wyjściu z aplikacji, po cofnięciu i po odświeżeniu.
+- **Eksport** ma trzy drogi: pobranie pliku, udostępnienie pliku i kopiowanie tekstu. W grze z ekranu głównego na iOS pobieranie bywa zawodne.
+- **Losowanie słowa:** gra losuje najpierw kategorię (równomiernie spośród tych, które mają jeszcze nieużyte słowa), a potem słowo z tej kategorii. Dzięki temu w trybie „Losowo” każda kategoria trafia się równie często, niezależnie od liczby słów.
+- **Liczba impostorów** może wynosić najwyżej ⌊(gracze − 1) / 2⌋, np. 1 przy 3–4 graczach i 4 przy 10 graczach.
+- **Dodatki spoza planu:** przycisk „Przerwij rundę”, runda przetrwa przypadkowe odświeżenie (wraca do ekranu „Podaj telefon”, nigdy do odkrytej karty) i przycisk „Uzupełnij gotowe słowa”.

@@ -1,0 +1,44 @@
+name: Publikacja na GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testy logiki gry
+        run: node --test test/game.test.mjs
+      - name: Przygotowanie strony
+        run: |
+          mkdir _site
+          cp -r index.html manifest.webmanifest sw.js css js icons _site/
+          touch _site/.nojekyll
+          # Nowa wersja service workera przy każdej publikacji = telefony dostaną aktualizację.
+          VERSION="${GITHUB_SHA::8}"
+          sed -i "s/const VERSION = 'dev';/const VERSION = '${VERSION}';/" _site/sw.js
+          grep -q "const VERSION = '${VERSION}';" _site/sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
