@@ -64,40 +64,96 @@ export function eligibleCategories(categories, settings) {
 export const usedKey = (catId, word) => `${catId}|${key(word)}`;
 
 /**
- * Losuje kategorię (równomiernie spośród tych, które mają jeszcze niewykorzystane słowa),
- * a potem słowo z niej. Gdy pula się wyczerpie, zaczyna od nowa.
+ * Losuje hasło. Każde nieużyte słowo z puli (kategorie z ustawień) ma tę samą szansę,
+ * więc kategorie mieszają się równo przez całą pulę. (Gdyby najpierw losować kategorię,
+ * małe kategorie szybko by się wyczerpały i pod koniec puli zostałyby tylko największe.)
+ * Słowa nie powtarzają się, dopóki pula się nie wyczerpie. Potem gra zaczyna od nowa,
+ * ale ostatnio użyta połowa puli jeszcze czeka: hasło wraca najwcześniej po tylu
+ * losowaniach, ile wynosi połowa puli, więc nie padnie w dwóch kolejnych rundach.
  * `avoid` (klucz usedKey) to słowo, którego nie wolno wylosować, np. hasło, którego
  * ktoś nie znał.
- * Zwraca { category, word, used } (used = nowa lista wykorzystanych kluczy) albo null.
+ * Zwraca { category, word, used } albo null. `used` to nowa lista wykorzystanych
+ * kluczy, od najstarszego do najnowszego (kolejność jest potrzebna po wyczerpaniu puli).
  */
 export function pickWord(categories, settings, used = [], avoid = null) {
   const cats = eligibleCategories(categories, settings);
   if (cats.length === 0) return null;
+  const poolIds = new Set(cats.map((c) => c.id));
+  const inPool = (k) => poolIds.has(k.split('|')[0]);
   // Pominięte hasło liczy się jako wykorzystane, więc nie wróci od razu.
   let usedSet = new Set(used);
   if (avoid) usedSet.add(avoid);
-  const fresh = (c) => c.words.filter((w) => !usedSet.has(usedKey(c.id, w.w)));
-  let withFresh = cats.filter((c) => fresh(c).length > 0);
-  if (withFresh.length === 0) {
-    // Pula z tych kategorii wyczerpana: zapominamy tylko ich słowa.
-    const poolIds = new Set(cats.map((c) => c.id));
-    usedSet = new Set([...usedSet].filter((k) => !poolIds.has(k.split('|')[0])));
+  const freshWords = () => cats.flatMap((c) => c.words
+    .filter((w) => !usedSet.has(usedKey(c.id, w.w)))
+    .map((w) => ({ category: c, word: w })));
+  let options = freshWords();
+  if (options.length === 0) {
+    // Pula wyczerpana: zaczynamy od nowa, ale najnowsza połowa puli jeszcze czeka.
+    const poolSize = cats.reduce((a, c) => a + c.words.length, 0);
+    const keep = Math.floor(poolSize / 2);
+    const recent = keep > 0 ? [...usedSet].filter(inPool).slice(-keep) : [];
+    usedSet = new Set([...[...usedSet].filter((k) => !inPool(k)), ...recent]);
     if (avoid) usedSet.add(avoid);
-    withFresh = cats.filter((c) => fresh(c).length > 0);
-    if (withFresh.length === 0) return null; // w puli jest tylko słowo, którego unikamy
+    options = freshWords();
+    if (options.length === 0) return null; // w puli jest tylko słowo, którego unikamy
   }
-  const category = withFresh[randInt(withFresh.length)];
-  const options = fresh(category);
-  const word = options[randInt(options.length)];
+  const { category, word } = options[randInt(options.length)];
   usedSet.add(usedKey(category.id, word.w));
   return { category, word, used: [...usedSet] };
 }
 
-/** Losuje impostorów i osobę zaczynającą rozmowę. */
+/**
+ * Losuje impostorów i osobę zaczynającą rozmowę. Każde rozdanie jest niezależne:
+ * nie zależy od poprzednich rund, więc poprzedni impostor ma taką samą szansę jak
+ * inni, a zaczynać może każdy, także impostor.
+ */
 export function dealRoles(playerCount, impostorCount) {
   const impostors = shuffle([...Array(playerCount).keys()]).slice(0, impostorCount).sort((a, b) => a - b);
   const starter = randInt(playerCount);
   return { impostors, starter };
+}
+
+/** Rozdanie z nowym hasłem: wspólna część nowej rundy i „Nie znam hasła”. */
+function dealt(pick, playerCount, impostorCount) {
+  const { impostors, starter } = dealRoles(playerCount, impostorCount);
+  return {
+    impostors,
+    starter,
+    word: pick.word.w,
+    hint: pick.word.h || '',
+    category: pick.category.name,
+    catId: pick.category.id,
+    idx: 0,
+    phase: 'pass',
+  };
+}
+
+/**
+ * Nowa runda: hasło, role i osoba zaczynająca.
+ * Zwraca { round, used } (used = nowa lista wykorzystanych słów) albo null.
+ */
+export function newRound(players, settings, categories, used) {
+  const pick = pickWord(categories, settings, used);
+  if (!pick) return null;
+  return {
+    used: pick.used,
+    round: { players: [...players], view: settings.impostorView, ...dealt(pick, players.length, settings.impostors) },
+  };
+}
+
+/**
+ * „Nie znam hasła”: inne hasło, nowe role i nowa osoba zaczynająca, tak jak w nowej
+ * rundzie. Role losujemy od nowa, więc to, kto stuknął przycisk, nic nie zdradza.
+ * Zwraca { round, used } albo null, gdy nie ma innego hasła.
+ */
+export function redrawRound(round, settings, categories, used) {
+  const catId = round.catId ?? categories.find((c) => c.name === round.category)?.id;
+  const pick = pickWord(categories, settings, used, catId ? usedKey(catId, round.word) : null);
+  if (!pick) return null;
+  return {
+    used: pick.used,
+    round: { ...round, ...dealt(pick, round.players.length, round.impostors.length), redraws: (round.redraws || 0) + 1 },
+  };
 }
 
 /** Sprawdza, czy można zacząć rundę. Zwraca komunikat błędu albo null. */

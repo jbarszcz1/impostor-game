@@ -1,6 +1,6 @@
 import {
   MIN_PLAYERS, MAX_NAME, MAX_WORD, MAX_HINT, MAX_CATEGORY,
-  norm, key, maxImpostors, validatePlayerName, checkCanStart, pickWord, dealRoles, usedKey,
+  norm, key, maxImpostors, validatePlayerName, checkCanStart, newRound, redrawRound,
   eligibleCategories, isAdult, impostorInfo, parseBulk, addWords, exportData, validateImport,
   mergeCategories, newId, restoreBuiltin,
 } from './game.js';
@@ -417,22 +417,10 @@ function render() {
 
 function startRound() {
   const err = checkCanStart(S.players, S.settings, S.categories);
-  if (err) { ui.startError = err; ui.screen = 'setup'; render(); return; }
-  const pick = pickWord(S.categories, S.settings, S.used);
-  const { impostors, starter } = dealRoles(S.players.length, S.settings.impostors);
-  S.used = pick.used;
-  S.round = {
-    players: [...S.players],
-    impostors,
-    starter,
-    word: pick.word.w,
-    hint: pick.word.h || '',
-    category: pick.category.name,
-    catId: pick.category.id,
-    view: S.settings.impostorView,
-    idx: 0,
-    phase: 'pass',
-  };
+  const next = err ? null : newRound(S.players, S.settings, S.categories, S.used);
+  if (!next) { ui.startError = err || 'Nie ma słów do wylosowania.'; ui.screen = 'setup'; render(); return; }
+  S.round = next.round;
+  S.used = next.used;
   persist();
   clearTransient();
   ui.screen = 'pass';
@@ -441,32 +429,15 @@ function startRound() {
   window.scrollTo(0, 0);
 }
 
-/**
- * „Nie znam hasła”: nowe hasło (inne niż obecne), nowe role i nowa osoba zaczynająca.
- * Role losujemy od nowa, więc to, kto stuknął przycisk, nic nie zdradza.
- */
+/** „Nie znam hasła”: nowe hasło i nowe role (zob. redrawRound w game.js). */
 function redrawWord() {
-  const r = S.round;
-  const catId = r.catId ?? S.categories.find((c) => c.name === r.category)?.id;
-  const pick = pickWord(S.categories, S.settings, S.used, catId ? usedKey(catId, r.word) : null);
-  if (!pick) {
+  const next = redrawRound(S.round, S.settings, S.categories, S.used);
+  if (!next) {
     alert('Nie ma innego hasła do wylosowania. Dodaj słowa albo zaznacz więcej kategorii.');
     return;
   }
-  const { impostors, starter } = dealRoles(r.players.length, r.impostors.length);
-  S.used = pick.used;
-  S.round = {
-    ...r,
-    impostors,
-    starter,
-    word: pick.word.w,
-    hint: pick.word.h || '',
-    category: pick.category.name,
-    catId: pick.category.id,
-    idx: 0,
-    phase: 'pass',
-    redraws: (r.redraws || 0) + 1,
-  };
+  S.round = next.round;
+  S.used = next.used;
   persist();
   ui.screen = 'pass';
   render();

@@ -5,6 +5,7 @@ import {
   randInt, dealRoles, maxImpostors, validatePlayerName, pickWord, checkCanStart,
   impostorInfo, parseBulk, exportData, validateImport, mergeCategories, eligibleCategories,
   upgradeBuiltin, restoreBuiltin, usedKey, isAdult, key, MAX_WORD, MAX_HINT, MAX_CATEGORY,
+  newRound, redrawRound,
 } from '../js/game.js';
 import { BUILTIN_CATEGORIES, BASE_VERSION } from '../js/words.js';
 import { LEGACY_V1 } from '../js/words-v1.js';
@@ -18,6 +19,14 @@ function chiOk(counts, expected) {
   const crit = df + 3.1 * Math.sqrt(2 * df) + 6; // przybliżenie, z dużym zapasem
   return { ok: chi < crit, chi, crit };
 }
+
+// Czy liczba trafień pasuje do prawdopodobieństwa p? Próg 5 odchyleń standardowych:
+// prawdziwy błąd losowania łatwo go przekracza, a przypadkowy fałszywy alarm praktycznie się nie zdarza.
+function near(count, trials, p) {
+  const z = (count - trials * p) / Math.sqrt(trials * p * (1 - p));
+  return { ok: Math.abs(z) < 5, count, trials, expected: Math.round(trials * p), z: Number(z.toFixed(2)) };
+}
+const check = (r, what) => assert.ok(r.ok, `${what}: ${JSON.stringify(r)}`);
 
 test('baza słów: co najmniej 15 kategorii, każde słowo z podpowiedzią, bez powtórzeń', () => {
   assert.ok(BUILTIN_CATEGORIES.length >= 15);
@@ -76,6 +85,72 @@ for (const [players, k] of [[3, 1], [5, 2], [10, 1], [10, 3], [10, 4]]) {
     assert.ok(b.ok, 'zaczynający ' + JSON.stringify({ start, ...b }));
   });
 }
+
+// To samo, ale tak jak w grze: kolejne rundy i „Nie znam hasła” na przemian, przez
+// newRound i redrawRound, których używa aplikacja.
+for (const [n, k] of [[3, 1], [4, 1], [5, 2], [10, 3]]) {
+  test(`kolejne rundy i „Nie znam hasła” (${n} graczy, ${k} imp.): każdy ma równą szansę, także poprzedni impostor, a zaczynać może każdy, także impostor`, () => {
+    // Mała baza (3 × 20 słów), żeby pula wyczerpywała się po drodze kilkaset razy.
+    const cats = ['a', 'b', 'c'].map((id) => ({ id, name: id, words: [...Array(20).keys()].map((i) => ({ w: `${id}${i}` })) }));
+    const players = [...Array(n).keys()].map((i) => `Gracz ${i + 1}`);
+    const settings = { catMode: 'random', selected: [], impostors: k, impostorView: 'category' };
+    let { round, used } = newRound(players, settings, cats, []);
+    const blank = () => ({
+      rounds: 0, imp: Array(n).fill(0), start: Array(n).fill(0), slots: 0, again: 0, startImp: 0,
+      sameStarter: 0, trans: [...Array(n)].map(() => Array(n).fill(0)),
+    });
+    const stats = { 'nowa runda': blank(), '„Nie znam hasła”': blank() };
+    for (let i = 0; i < 20000; i++) {
+      const kind = randInt(2) ? 'nowa runda' : '„Nie znam hasła”';
+      const next = kind === 'nowa runda' ? newRound(players, settings, cats, used) : redrawRound(round, settings, cats, used);
+      const r = next.round, s = stats[kind];
+      assert.equal(r.impostors.length, k);
+      assert.equal(new Set(r.impostors).size, k);
+      assert.notEqual(r.word, round.word, 'nowe hasło');
+      s.rounds++;
+      r.impostors.forEach((x) => s.imp[x]++);
+      s.start[r.starter]++;
+      if (r.impostors.includes(r.starter)) s.startImp++;
+      if (r.starter === round.starter) s.sameStarter++;
+      for (const a of round.impostors) {
+        s.slots++;
+        if (r.impostors.includes(a)) s.again++;
+        for (const b of r.impostors) s.trans[a][b]++;
+      }
+      round = r;
+      used = next.used;
+    }
+    for (const [kind, s] of Object.entries(stats)) {
+      for (let x = 0; x < n; x++) {
+        check(near(s.imp[x], s.rounds, k / n), `${kind}: gracz ${x + 1} jest impostorem`);
+        check(near(s.start[x], s.rounds, 1 / n), `${kind}: gracz ${x + 1} zaczyna`);
+      }
+      check(near(s.again, s.slots, k / n), `${kind}: poprzedni impostor znowu jest impostorem`);
+      check(near(s.startImp, s.rounds, k / n), `${kind}: zaczyna impostor`);
+      check(near(s.sameStarter, s.rounds, 1 / n), `${kind}: zaczyna ta sama osoba co poprzednio`);
+      if (k === 1) {
+        // Każde przejście „poprzedni impostor → nowy impostor” jest równie częste.
+        for (let a = 0; a < n; a++) {
+          const total = s.trans[a].reduce((x, y) => x + y, 0);
+          for (let b = 0; b < n; b++) check(near(s.trans[a][b], total, 1 / n), `${kind}: impostor ${a + 1} → ${b + 1}`);
+        }
+      }
+    }
+  });
+}
+
+test('każdy zestaw impostorów jest równie prawdopodobny (te same osoby nie trafiają się razem częściej)', () => {
+  for (const [n, k, sets] of [[5, 2, 10], [6, 3, 20]]) {
+    const N = 40000, counts = new Map();
+    for (let i = 0; i < N; i++) {
+      const key2 = dealRoles(n, k).impostors.join(',');
+      counts.set(key2, (counts.get(key2) || 0) + 1);
+    }
+    assert.equal(counts.size, sets);
+    const r = chiOk([...counts.values()], N / sets);
+    assert.ok(r.ok, JSON.stringify(r));
+  }
+});
 
 test('limit impostorów: mniej niż pozostałych graczy', () => {
   assert.equal(maxImpostors(3), 1);
@@ -146,42 +221,93 @@ test('tryb „Wybrane” nigdy nie wychodzi poza zaznaczone', () => {
   assert.deepEqual([...ids].sort(), ['jedzenie', 'zwierzeta']);
 });
 
-test('słowa nie powtarzają się, dopóki pula się nie wyczerpie', () => {
+/**
+ * Gra jak w aplikacji: kolejne rundy, czasem „Nie znam hasła” (co ~4. losowanie).
+ * Zwraca klucze wszystkich wylosowanych haseł po kolei, także tych pominiętych.
+ */
+function playWords(cats, settings, draws) {
+  const players = ['A', 'B', 'C'];
+  const st = { impostors: 1, impostorView: 'category', ...settings };
+  let { round, used } = newRound(players, st, cats, []);
+  const seq = [usedKey(round.catId, round.word)];
+  while (seq.length < draws) {
+    const next = randInt(4) === 0 ? redrawRound(round, st, cats, used) : newRound(players, st, cats, used);
+    if (!next) break; // „Nie znam hasła” przy puli z jednym słowem
+    ({ round, used } = next);
+    seq.push(usedKey(round.catId, round.word));
+  }
+  return seq;
+}
+const minGap = (seq) => {
+  const last = new Map();
+  let gap = Infinity;
+  seq.forEach((k, i) => { if (last.has(k)) gap = Math.min(gap, i - last.get(k)); last.set(k, i); });
+  return gap;
+};
+
+test('hasła nie powtarzają się, dopóki nie padną wszystkie z puli (także z „Nie znam hasła”)', () => {
   const cats = clone(BUILTIN_CATEGORIES);
-  const st = { catMode: 'selected', selected: ['zwierzeta', 'sport'] };
-  const pool = cats.filter((c) => st.selected.includes(c.id)).reduce((a, c) => a + c.words.length, 0);
-  let used = [];
-  for (let cycle = 0; cycle < 3; cycle++) {
-    const seen = new Set();
-    for (let i = 0; i < pool; i++) {
-      const p = pickWord(cats, st, used);
-      used = p.used;
-      const k = p.category.id + p.word.w;
-      assert.ok(!seen.has(k), `powtórka przed wyczerpaniem: ${k} (cykl ${cycle}, runda ${i})`);
-      seen.add(k);
-    }
-    assert.equal(seen.size, pool);
+  for (const settings of [{ catMode: 'random' }, { catMode: 'random', skipAdult: true }, { catMode: 'selected', selected: ['zwierzeta', 'sport'] }]) {
+    const pool = eligibleCategories(cats, settings).reduce((a, c) => a + c.words.length, 0);
+    const seq = playWords(cats, settings, pool);
+    assert.equal(seq.length, pool);
+    assert.equal(new Set(seq).size, pool, `powtórka przed wyczerpaniem puli (${JSON.stringify(settings)})`);
   }
 });
 
-test('„Nie znam hasła”: nowe losowanie nie zwraca pominiętego hasła', () => {
-  const cats = [{ id: 'a', name: 'A', words: [{ w: 'Jeden' }, { w: 'Dwa' }, { w: 'Trzy' }] }];
+test('po wyczerpaniu puli hasło wraca najwcześniej po połowie puli, a każde pada równie często', () => {
   const st = { catMode: 'random' };
-  const avoid = usedKey('a', 'Jeden');
+  for (const n of [2, 3, 5, 10, 42]) {
+    const cats = [{ id: 'x', name: 'X', words: [...Array(n).keys()].map((i) => ({ w: `Słowo ${i}` })) }];
+    const seq = playWords(cats, st, 200 * n);
+    assert.ok(minGap(seq) > Math.floor(n / 2), `pula ${n}: hasło wróciło po ${minGap(seq)} losowaniach`);
+    const counts = new Map();
+    for (const k of seq) counts.set(k, (counts.get(k) || 0) + 1);
+    assert.equal(counts.size, n);
+    for (const [k, c] of counts) assert.ok(Math.abs(c - 200) <= 30, `pula ${n}: ${k} wypadło ${c} razy (średnio 200)`);
+  }
+  // Cała baza: trzy pule z rzędu.
+  const cats = clone(BUILTIN_CATEGORIES);
+  const pool = cats.reduce((a, c) => a + c.words.length, 0);
+  const seq = playWords(cats, st, 3 * pool);
+  assert.ok(minGap(seq) > Math.floor(pool / 2), `cała baza: hasło wróciło po ${minGap(seq)} losowaniach`);
+  // Pula z jednym słowem: zawsze to samo słowo, a „Nie znam hasła” nie ma czego wylosować.
+  const solo = [{ id: 'x', name: 'X', words: [{ w: 'Solo' }] }];
+  assert.equal(pickWord(solo, st, [usedKey('x', 'Solo')]).word.w, 'Solo');
+  assert.equal(pickWord(solo, st, [], usedKey('x', 'Solo')), null);
+});
+
+test('kategorie mieszają się równo przez całą pulę („Losowo”)', () => {
+  const cats = clone(BUILTIN_CATEGORIES);
+  const pool = cats.reduce((a, c) => a + c.words.length, 0);
+  const seq = playWords(cats, { catMode: 'random' }, pool);
+  // W całej puli każda kategoria pada tyle razy, ile ma słów…
+  for (const c of cats) assert.equal(seq.filter((k) => k.startsWith(`${c.id}|`)).length, c.words.length, c.name);
+  // …i nie zostaje na koniec kilka największych: w ostatnich 100 rundach są prawie wszystkie.
+  const tail = new Set(seq.slice(-100).map((k) => k.split('|')[0]));
+  assert.ok(tail.size >= 12, `ostatnie 100 rund: tylko ${tail.size} kategorii`);
+});
+
+test('„Nie znam hasła”: nowe losowanie nie zwraca pominiętego hasła', () => {
+  const words = [...Array(10).keys()].map((i) => ({ w: `Słowo ${i}` }));
+  const cats = [{ id: 'a', name: 'A', words }];
+  const st = { catMode: 'random' };
+  const keys = words.map((w) => usedKey('a', w.w));
+  const avoid = keys[9]; // hasło tej rundy, wylosowane jako ostatnie
   for (let i = 0; i < 200; i++) {
     // Świeża pula, pula w połowie i pula wyczerpana.
-    for (const used of [[], [avoid], [avoid, usedKey('a', 'Dwa'), usedKey('a', 'Trzy')]]) {
+    for (const used of [[avoid], [...keys.slice(0, 5), avoid], keys]) {
       const p = pickWord(cats, st, used, avoid);
-      assert.notEqual(p.word.w, 'Jeden');
+      assert.notEqual(p.word.w, 'Słowo 9');
       assert.ok(p.used.includes(avoid), 'pominięte hasło liczy się jako wykorzystane');
     }
+    // Po wyczerpaniu puli pominięte hasło nie wraca też w kolejnych rundach (najwcześniej po połowie puli).
+    let p = pickWord(cats, st, keys, avoid);
+    for (let j = 0; j < 4; j++) {
+      p = pickWord(cats, st, p.used);
+      assert.notEqual(p.word.w, 'Słowo 9', `wróciło w ${j + 2}. losowaniu po pominięciu`);
+    }
   }
-  // Po wyczerpaniu puli pominięte hasło nie wraca w pierwszym losowaniu nowej puli.
-  const p = pickWord(cats, st, [avoid, usedKey('a', 'Dwa'), usedKey('a', 'Trzy')], avoid);
-  const next = pickWord(cats, st, p.used);
-  assert.notEqual(next.word.w, 'Jeden');
-  // Jedyne słowo w puli: nie ma czego wylosować.
-  assert.equal(pickWord([{ id: 'x', name: 'X', words: [{ w: 'Solo' }] }], st, [], usedKey('x', 'Solo')), null);
 });
 
 test('pusta kategoria nie jest używana i daje czytelny komunikat', () => {

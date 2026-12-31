@@ -12,7 +12,7 @@ Gra to zwykła statyczna strona (HTML, CSS, JavaScript) bez serwera, kont i rekl
 2. W **Ustawieniach** wybierz kategorie (*Losowo* albo *Wybrane*), liczbę impostorów i to, co widzi impostor. W trybie *Losowo* możesz zaznaczyć **Bez kategorii 18+**, np. gdy grają dzieci.
 3. **Rozpocznij grę.** Ekran mówi, komu podać telefon. Ta osoba stuka „To ja – pokaż kartę” i **przytrzymuje kartę**: rola jest widoczna tylko, dopóki trzyma palec. Potem „Gotowe – podaj dalej”.
    - **Nie znam hasła:** kto nie wie, co znaczy jego słowo, puszcza kartę i stuka ten przycisk. Wystarczy jedna taka osoba: gra od razu losuje nowe hasło i nowe role, a wszyscy oglądają karty od nowa od pierwszego gracza. Impostor tego przycisku nie używa, bo z założenia nie zna hasła. Mówi mu to jego karta.
-4. Po rozdaniu gra losuje, kto zaczyna rozmowę.
+4. Po rozdaniu gra losuje, kto zaczyna rozmowę. Zaczynać może każdy, także impostor.
 5. Na koniec **przytrzymajcie** przycisk „Sprawdź, kto był impostorem”. Zwykłe stuknięcie nie wystarczy, więc nie pokaże się przypadkiem.
 6. „Nowa runda” losuje od razu od nowa. „Gracze i ustawienia” wraca do listy graczy.
 
@@ -45,7 +45,7 @@ Eksport zawiera kategorie i słowa, bez imion graczy.
   - **Humor 18+** (69): przekleństwa, alkohol, sprawy łóżkowe i polskie typy z memów (Janusz, Grażyna, parawan, paragon grozy). Inspiracją były m.in. lista Młodzieżowych Słów Roku PWN i klasyka polskich memów. Wulgaryzmy są tylko w tej kategorii.
 - **Podpowiedzi** są celowo trudniejsze. Każda pasuje do kilku słów z kategorii, więc impostor dostaje trop, ale nie zgadnie słowa na pewno. Często to gra słów albo nawiązanie, np. *Autobus → Spóźnienie* (zamiast *Przystanek*), *Siatkówka → Oko*, *Golf → Sweter*, *Prom → Kosmos*. Podpowiedź nigdy nie zawiera słowa i nie jest innym słowem z tej samej kategorii (pilnują tego testy).
 - Możesz dodawać, edytować i usuwać słowa i kategorie. „Wklej wiele słów naraz” przyjmuje jedno słowo w wierszu, a podpowiedź opcjonalnie po średniku: `Pies; Spacer`.
-- Słowa nie powtarzają się, dopóki nie wyczerpie się pula z wybranych kategorii.
+- Słowa nie powtarzają się, dopóki nie wyczerpie się pula z wybranych kategorii. Potem gra zaczyna od nowa, ale hasło wraca najwcześniej po połowie puli, więc nigdy nie padnie w dwóch kolejnych rundach.
 - Pustej kategorii nie da się wybrać do gry.
 - **Uzupełnij gotowe słowa** przywraca gotowe kategorie i słowa, które usunięto. Twoich słów nie usuwa.
 
@@ -84,7 +84,8 @@ node --test test/game.test.mjs
 ```
 
 Te testy sprawdzają:
-- losowania: równomierność impostorów i osoby zaczynającej (test chi-kwadrat), tryby kategorii, pomijanie kategorii 18+, brak powtórzeń i to, że „Nie znam hasła” nie wylosuje tego samego hasła;
+- losowania ról: każdy gracz ma tę samą szansę na bycie impostorem i na zaczynanie rozmowy (test chi-kwadrat i dziesiątki tysięcy rund), także w kolejnych rundach i po „Nie znam hasła”. Poprzedni impostor ma taką samą szansę jak inni, a impostor może zaczynać;
+- losowania słów: tryby kategorii, pomijanie kategorii 18+, brak powtórzeń do wyczerpania puli, odstęp po wyczerpaniu i to, że „Nie znam hasła” nie wylosuje tego samego hasła;
 - gotową bazę: brak powtórzeń, długości słów i to, że podpowiedź nie zdradza słowa;
 - aktualizację bazy na telefonach z danymi z poprzedniej wersji;
 - limity, walidację, eksport i import.
@@ -115,7 +116,8 @@ BASE=http://localhost:8080/impostor-game/ node test/e2e.cjs
 - **Service worker** jest napisany ręcznie, bez biblioteki PWA. Jest krótki, a nowa wersja pobiera pliki z dopiskiem `?v=…`, żeby ominąć pamięć podręczną GitHub Pages.
 - **Odkrywanie roli** to przytrzymanie karty, zgodnie z planem. Na iOS wyłączone jest zaznaczanie tekstu i menu przytrzymania. Dodatkowo przez pół sekundy po zmianie ekranu stuknięcia są ignorowane, a karta zakrywa się po wyjściu z aplikacji, po cofnięciu i po odświeżeniu. Na zakrytej karcie widać imię jej właściciela, więc nikt nie odkryje cudzej karty przez pomyłkę, nawet gdy poprzednia osoba zapomni stuknąć „Gotowe”.
 - **Eksport** ma trzy drogi: pobranie pliku, udostępnienie pliku i kopiowanie tekstu. W grze z ekranu głównego na iOS pobieranie bywa zawodne.
-- **Losowanie słowa:** gra losuje najpierw kategorię (równomiernie spośród tych, które mają jeszcze nieużyte słowa), a potem słowo z tej kategorii. Dzięki temu w trybie „Losowo” każda kategoria trafia się równie często, niezależnie od liczby słów.
+- **Losowanie słowa** (zmiana podejścia): każde nieużyte słowo z puli ma teraz tę samą szansę. Wcześniej gra losowała najpierw kategorię, ale przy zasadzie „bez powtórzeń” małe kategorie szybko się wyczerpywały i pod koniec puli przez kilkadziesiąt rund padały prawie same największe (Postacie i Humor 18+). W całej puli każda kategoria i tak trafia się tyle razy, ile ma słów, a teraz kategorie mieszają się równo cały czas.
+- **Po wyczerpaniu puli** (dodatek): ostatnio użyta połowa puli jeszcze czeka. Wcześniej to samo hasło mogło wypaść w dwóch kolejnych rundach.
 - **Liczba impostorów** może wynosić najwyżej ⌊(gracze − 1) / 2⌋, np. 1 przy 3–4 graczach i 4 przy 10 graczach.
 - **Dodatki spoza planu:** przycisk „Przerwij rundę”, runda przetrwa przypadkowe odświeżenie (wraca do ekranu „Podaj telefon”, nigdy do odkrytej karty) i przycisk „Uzupełnij gotowe słowa”.
 - **Gotowa baza aktualizuje się sama** (zmiana podejścia): wcześniej trafiała na telefon tylko przy pierwszym uruchomieniu, ale wtedy telefony z zapisanymi danymi nie dostałyby nowych słów ani trudniejszych podpowiedzi. Teraz gra oznacza niezmienione gotowe słowa i tylko je poprawia, a zmian gracza nie rusza.
