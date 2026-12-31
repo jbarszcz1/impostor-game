@@ -2,6 +2,7 @@
   "name": "impostor",
   "private": true,
   "description": "Imprezowa gra słowna na jeden telefon",
+  "type": "module",
   "scripts": {
     "start": "npx --yes serve -l 8080 .",
     "test": "node --test test/game.test.mjs",

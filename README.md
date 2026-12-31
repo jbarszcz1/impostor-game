@@ -9,8 +9,9 @@ Gra to zwykła statyczna strona (HTML, CSS, JavaScript) bez serwera, kont i rekl
 ## Jak grać
 
 1. Dodaj co najmniej 3 graczy. Lista zostaje zapamiętana.
-2. W **Ustawieniach** wybierz kategorie (*Losowo* albo *Wybrane*), liczbę impostorów i to, co widzi impostor.
+2. W **Ustawieniach** wybierz kategorie (*Losowo* albo *Wybrane*), liczbę impostorów i to, co widzi impostor. W trybie *Losowo* możesz zaznaczyć **Bez kategorii 18+**, np. gdy grają dzieci.
 3. **Rozpocznij grę.** Ekran mówi, komu podać telefon. Ta osoba stuka „To ja – pokaż kartę” i **przytrzymuje kartę**: rola jest widoczna tylko, dopóki trzyma palec. Potem „Gotowe – podaj dalej”.
+   - **Nie znam hasła:** kto nie wie, co znaczy jego słowo, puszcza kartę i stuka ten przycisk. Wystarczy jedna taka osoba: gra od razu losuje nowe hasło i nowe role, a wszyscy oglądają karty od nowa od pierwszego gracza. Impostor tego przycisku nie używa, bo z założenia nie zna hasła. Mówi mu to jego karta.
 4. Po rozdaniu gra losuje, kto zaczyna rozmowę.
 5. Na koniec **przytrzymajcie** przycisk „Sprawdź, kto był impostorem”. Zwykłe stuknięcie nie wystarczy, więc nie pokaże się przypadkiem.
 6. „Nowa runda” losuje od razu od nowa. „Gracze i ustawienia” wraca do listy graczy.
@@ -38,11 +39,15 @@ Eksport zawiera kategorie i słowa, bez imion graczy.
 
 ## Słowa i kategorie
 
-- Gotowa baza: 8 kategorii po 30 słów, każde z podpowiedzią.
+- Gotowa baza: 15 kategorii, razem 685 słów, każde z podpowiedzią:
+  - Zwierzęta, Jedzenie, Miejsca, Zawody, Przedmioty domowe, Sport, Transport, Ubrania (po ok. 42 słowa);
+  - Postacie z filmów i bajek (70), Internet i telefon, PRL i lata 90., Kraje i miasta, Święta i okazje, Czynności;
+  - **Humor 18+** (69): przekleństwa, alkohol, sprawy łóżkowe i polskie typy z memów (Janusz, Grażyna, parawan, paragon grozy). Inspiracją były m.in. lista Młodzieżowych Słów Roku PWN i klasyka polskich memów. Wulgaryzmy są tylko w tej kategorii.
+- **Podpowiedzi** są celowo trudniejsze. Każda pasuje do kilku słów z kategorii, więc impostor dostaje trop, ale nie zgadnie słowa na pewno. Często to gra słów albo nawiązanie, np. *Autobus → Spóźnienie* (zamiast *Przystanek*), *Siatkówka → Oko*, *Golf → Sweter*, *Prom → Kosmos*. Podpowiedź nigdy nie zawiera słowa i nie jest innym słowem z tej samej kategorii (pilnują tego testy).
 - Możesz dodawać, edytować i usuwać słowa i kategorie. „Wklej wiele słów naraz” przyjmuje jedno słowo w wierszu, a podpowiedź opcjonalnie po średniku: `Pies; Spacer`.
 - Słowa nie powtarzają się, dopóki nie wyczerpie się pula z wybranych kategorii.
 - Pustej kategorii nie da się wybrać do gry.
-- **Uzupełnij gotowe słowa** dopisuje brakujące gotowe kategorie i słowa, np. po aktualizacji gry. Twoich słów nie usuwa.
+- **Uzupełnij gotowe słowa** przywraca gotowe kategorie i słowa, które usunięto. Twoich słów nie usuwa.
 
 ## Uruchomienie na komputerze
 
@@ -67,7 +72,8 @@ Ustawienia, których to wymaga, są już zrobione:
 
 1. Zmień pliki i wypchnij je na `main`. GitHub Actions uruchomi testy i opublikuje nową wersję. Do pliku `sw.js` trafi wtedy nowy numer wersji, czyli skrót commita.
 2. Na telefonie przy następnym otwarciu gra pobierze nową wersję w tle. Na ekranie startowym pojawi się pasek **„Jest nowa wersja gry. Odśwież”**. Gra nie przeładowuje się sama w trakcie rundy.
-3. Aktualizacja nie kasuje graczy, ustawień ani słów. Gotowa baza jest kopiowana do pamięci telefonu tylko przy pierwszym uruchomieniu, więc zmiany w pliku `js/words.js` nie nadpisują Twoich słów. Nowe gotowe słowa dodasz przyciskiem *Uzupełnij gotowe słowa*.
+3. Aktualizacja nie kasuje graczy, ustawień ani słów. Gdy nowa wersja ma nowszą gotową bazę, telefon przy pierwszym otwarciu sam dopisuje nowe kategorie i słowa oraz poprawia podpowiedzi gotowych słów. Słowa dodane, zmienione lub usunięte przez gracza zostają tak, jak je zostawił. Usunięta kategoria też nie wraca.
+4. Gdy zmieniasz gotową bazę w `js/words.js`, zwiększ w tym pliku `BASE_VERSION`. Bez tego telefony nie wgrają zmian.
 
 GitHub Pages może trzymać stare pliki w pamięci podręcznej do około 10 minut, więc nowa wersja może pojawić się z małym opóźnieniem.
 
@@ -77,7 +83,11 @@ GitHub Pages może trzymać stare pliki w pamięci podręcznej do około 10 minu
 node --test test/game.test.mjs
 ```
 
-Te testy sprawdzają losowania (równomierność impostorów i osoby zaczynającej, test chi-kwadrat), tryby kategorii, brak powtórzeń, limity, walidację, eksport i import.
+Te testy sprawdzają:
+- losowania: równomierność impostorów i osoby zaczynającej (test chi-kwadrat), tryby kategorii, pomijanie kategorii 18+, brak powtórzeń i to, że „Nie znam hasła” nie wylosuje tego samego hasła;
+- gotową bazę: brak powtórzeń, długości słów i to, że podpowiedź nie zdradza słowa;
+- aktualizację bazy na telefonach z danymi z poprzedniej wersji;
+- limity, walidację, eksport i import.
 
 Test w przeglądarce (Playwright, Chromium, ekran 360 px) rozgrywa pełne rundy i sprawdza prywatność ról, zapis danych, import oraz działanie offline. Gra musi być serwowana z podkatalogu, tak jak na GitHub Pages:
 
@@ -94,7 +104,8 @@ BASE=http://localhost:8080/impostor-game/ node test/e2e.cjs
 - `index.html`, `css/style.css`: strona i wygląd.
 - `js/app.js`: ekrany i obsługa dotyku.
 - `js/game.js`: logika gry (losowanie, walidacja, import). Nie zależy od strony, więc da się ją testować w Node.
-- `js/words.js`: gotowa baza słów.
+- `js/words.js`: gotowa baza słów i jej wersja (`BASE_VERSION`).
+- `js/words-v1.js`: baza z pierwszej wersji gry. Służy tylko do rozpoznania niezmienionych słów na telefonach z danymi z tamtej wersji.
 - `js/storage.js`: zapis w `localStorage`.
 - `sw.js`, `manifest.webmanifest`, `icons/`: działanie offline i dodawanie do ekranu głównego.
 
@@ -107,3 +118,6 @@ BASE=http://localhost:8080/impostor-game/ node test/e2e.cjs
 - **Losowanie słowa:** gra losuje najpierw kategorię (równomiernie spośród tych, które mają jeszcze nieużyte słowa), a potem słowo z tej kategorii. Dzięki temu w trybie „Losowo” każda kategoria trafia się równie często, niezależnie od liczby słów.
 - **Liczba impostorów** może wynosić najwyżej ⌊(gracze − 1) / 2⌋, np. 1 przy 3–4 graczach i 4 przy 10 graczach.
 - **Dodatki spoza planu:** przycisk „Przerwij rundę”, runda przetrwa przypadkowe odświeżenie (wraca do ekranu „Podaj telefon”, nigdy do odkrytej karty) i przycisk „Uzupełnij gotowe słowa”.
+- **Gotowa baza aktualizuje się sama** (zmiana podejścia): wcześniej trafiała na telefon tylko przy pierwszym uruchomieniu, ale wtedy telefony z zapisanymi danymi nie dostałyby nowych słów ani trudniejszych podpowiedzi. Teraz gra oznacza niezmienione gotowe słowa i tylko je poprawia, a zmian gracza nie rusza.
+- **„Nie znam hasła”** losuje nowe hasło od razu po pierwszym stuknięciu i rozdaje role od nowa. Gra nie zbiera głosów wszystkich, bo wystarczy jedna osoba, a nowe role sprawiają, że to, kto stuknął, nic nie zdradza.
+- **„Bez kategorii 18+”** to dodatek spoza planu. Pomija w trybie „Losowo” każdą kategorię z „18+” w nazwie, także własną.

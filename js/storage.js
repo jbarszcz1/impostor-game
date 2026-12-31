@@ -1,16 +1,23 @@
 // Zapis w localStorage. Jeden klucz, wersjonowany. Gotowa baza słów jest kopiowana
-// do zapisu tylko przy pierwszym uruchomieniu, więc aktualizacja gry nie nadpisuje
-// słów użytkownika.
-import { BUILTIN_CATEGORIES } from './words.js';
+// do zapisu przy pierwszym uruchomieniu. Gdy nowa wersja gry ma nowszą bazę
+// (BASE_VERSION), load() dopisuje nowe słowa i kategorie oraz poprawia podpowiedzi
+// niezmienionych gotowych słów. Słów dodanych, zmienionych i usuniętych przez gracza
+// aktualizacja nie rusza (zob. upgradeBuiltin w game.js).
+import { BUILTIN_CATEGORIES, BASE_VERSION } from './words.js';
+import { LEGACY_V1 } from './words-v1.js';
+import { upgradeBuiltin, usedKey } from './game.js';
 
 const KEY = 'impostor.dane.v1';
 
 export function defaultState() {
   return {
     v: 1,
+    base: BASE_VERSION,
     players: [],
-    settings: { catMode: 'random', selected: [], impostors: 1, impostorView: 'category' },
-    categories: BUILTIN_CATEGORIES.map((c) => ({ id: c.id, name: c.name, words: c.words.map((w) => ({ ...w })) })),
+    settings: { catMode: 'random', selected: [], impostors: 1, impostorView: 'category', skipAdult: false },
+    categories: BUILTIN_CATEGORIES.map((c) => ({ id: c.id, name: c.name, words: c.words.map((w) => ({ ...w, b: 1 })) })),
+    seen: BUILTIN_CATEGORIES.flatMap((c) => c.words.map((w) => usedKey(c.id, w.w))),
+    seenCats: BUILTIN_CATEGORIES.map((c) => c.id),
     used: [],
     round: null,
   };
@@ -21,22 +28,38 @@ export function load() {
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch { /* np. tryb prywatny */ }
   if (!raw) return def;
+  let s;
   try {
-    const s = JSON.parse(raw);
-    if (!s || typeof s !== 'object') return def;
-    return {
-      v: 1,
-      players: Array.isArray(s.players) ? s.players.filter((p) => typeof p === 'string') : [],
-      settings: { ...def.settings, ...(s.settings || {}) },
-      categories: Array.isArray(s.categories) ? s.categories : def.categories,
-      used: Array.isArray(s.used) ? s.used : [],
-      round: s.round && typeof s.round === 'object' ? s.round : null,
-    };
+    s = JSON.parse(raw);
   } catch {
     // Uszkodzony zapis: nie kasujemy go, tylko odkładamy kopię i startujemy od zera.
     try { localStorage.setItem(KEY + '.uszkodzony', raw); } catch { /* trudno */ }
     return def;
   }
+  if (!s || typeof s !== 'object') return def;
+  const own = Array.isArray(s.categories);
+  const list = (x) => (Array.isArray(x) ? x : []);
+  const state = {
+    v: 1,
+    // Zapis z wersji 1 nie ma pola base (0 = trzeba rozpoznać słowa po starej bazie).
+    base: own ? (Number.isInteger(s.base) ? s.base : 0) : def.base,
+    players: list(s.players).filter((p) => typeof p === 'string'),
+    settings: { ...def.settings, ...(s.settings || {}) },
+    categories: own ? s.categories : def.categories,
+    seen: own ? list(s.seen) : def.seen,
+    seenCats: own ? list(s.seenCats) : def.seenCats,
+    used: list(s.used),
+    round: s.round && typeof s.round === 'object' ? s.round : null,
+  };
+  // Aktualizacja na kopii: gdyby coś poszło nie tak, gra startuje na danych bez zmian.
+  try {
+    const up = JSON.parse(JSON.stringify(state));
+    if (upgradeBuiltin(up, BUILTIN_CATEGORIES, BASE_VERSION, LEGACY_V1)) {
+      save(up);
+      return up;
+    }
+  } catch { /* zostają dane bez aktualizacji */ }
+  return state;
 }
 
 let warned = false;

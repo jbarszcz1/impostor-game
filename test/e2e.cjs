@@ -10,7 +10,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOCK = 650; // blokada po zmianie ekranu to 500 ms
 
 let page, ctx;
+let dialogAnswer = true; // odpowiedź na okienka confirm()
 const text = () => page.locator('#app').innerText();
+const roundState = () => page.evaluate(() => JSON.parse(localStorage.getItem('impostor.dane.v1')).round);
 const screen = () => page.evaluate(() => document.body.dataset.screen);
 async function shot(name) { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); }
 async function noOverflow(where) {
@@ -47,6 +49,7 @@ async function dealAll(names, { shots = false } = {}) {
     await page.click('[data-act="iam"]');
     assert.equal(await screen(), 'reveal');
     assert.ok(await page.locator('#doneBtn').isDisabled(), '„dalej” wyłączone przed obejrzeniem');
+    assert.ok(await page.locator('#unknownBtn').isDisabled(), '„Nie znam hasła” wyłączone przed obejrzeniem');
     assert.equal(await page.locator('#face').innerText(), '', 'karta zakryta na start');
     await sleep(LOCK);
     if (shots && i === 0) await shot('3-karta-zakryta');
@@ -93,10 +96,15 @@ async function round(names, k, view, { shots = false } = {}) {
     if (view === 'category') assert.ok(s.includes(`Kategoria: ${r.category}`), s);
     if (view === 'hint') assert.ok(r.hint ? s.includes(`Podpowiedź: ${r.hint}`) : s.includes(`Kategoria: ${r.category}`), s);
     assert.ok(!s.includes(r.word), 'impostor nie widzi słowa');
+    assert.ok(/nie stukaj „Nie znam hasła”/.test(s), 'impostor wie, że przycisk nie jest dla niego');
     // Impostor nie dowiaduje się o innych impostorach.
     for (const n of names) assert.ok(!s.split(/[\s:]+/).includes(n), 'karta impostora nie wymienia graczy');
   }
-  for (const [i, s] of seen.entries()) if (!r.impostors.includes(i)) assert.ok(s.includes(r.word), 'zwykły gracz widzi słowo');
+  for (const [i, s] of seen.entries()) {
+    if (r.impostors.includes(i)) continue;
+    assert.ok(s.includes(r.word), 'zwykły gracz widzi słowo');
+    assert.ok(/stuknij „Nie znam hasła”/.test(s), 'zwykły gracz wie o przycisku „Nie znam hasła”');
+  }
   // W trybie „tylko napis” kategoria nie pojawia się nigdzie w trakcie rundy.
   if (view === 'label') assert.ok(!(await text()).includes(r.category), 'ekran rozmowy nie zdradza kategorii');
   if (shots) { await noOverflow('discuss'); await shot('5-rozmowa'); }
@@ -130,7 +138,7 @@ async function setSettings({ mode, cats = [], imps, view }) {
   page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('dialog', (d) => d.accept());
+  page.on('dialog', (d) => (dialogAnswer ? d.accept() : d.dismiss()));
   await page.goto(BASE);
 
   // --- Gracze ---
@@ -144,6 +152,21 @@ async function setSettings({ mode, cats = [], imps, view }) {
   await addPlayers(['Ania']);
   await noOverflow('setup'); await shot('1-start');
 
+  // --- Bez kategorii 18+ (tryb „Losowo”) ---
+  await page.click('[data-act="go"][data-to="settings"]');
+  await page.check('[data-adult]');
+  assert.ok((await text()).includes('kategorie 18+ są pomijane'));
+  await noOverflow('settings');
+  await page.click('.bar [data-act="go"][data-to="setup"]');
+  assert.ok((await page.locator('.summary').innerText()).includes('Losowo, bez 18+'));
+  const adultOff = await page.evaluate(() => JSON.parse(localStorage.getItem('impostor.dane.v1')).settings.skipAdult);
+  assert.equal(adultOff, true);
+  await page.click('[data-act="go"][data-to="settings"]');
+  await page.uncheck('[data-adult]');
+  await page.click('.bar [data-act="go"][data-to="setup"]');
+  assert.ok((await page.locator('.summary').innerText()).includes('Losowo ze wszystkich'));
+  console.log('✓ przełącznik „Bez kategorii 18+”');
+
   // --- 3 graczy, 1 impostor, „kategoria” (domyślne) ---
   await page.click('[data-act="start"]');
   const names3 = ['Kuba', 'Ola', 'Ania'];
@@ -156,6 +179,38 @@ async function setSettings({ mode, cats = [], imps, view }) {
   assert.equal(await screen(), 'pass');
   await round(names3, 1, 'category');
   console.log('✓ nowa runda z tymi samymi graczami');
+
+  // --- „Nie znam hasła”: nowe hasło i nowe role, wszyscy oglądają karty od nowa ---
+  await sleep(LOCK);
+  await page.click('[data-act="newRound"]');
+  for (let i = 0; i < 2; i++) {               // drugi gracz zdąży obejrzeć kartę, trzeci nie znał hasła
+    await sleep(LOCK);
+    await page.click('[data-act="iam"]');
+    await sleep(LOCK);
+    await holdCard();
+    if (i === 0) await page.click('#doneBtn');
+  }
+  const r0 = await roundState();
+  assert.equal(r0.idx, 1);
+  dialogAnswer = false;                       // „Anuluj” w okienku niczego nie zmienia
+  await page.click('#unknownBtn');
+  dialogAnswer = true;
+  assert.equal(await screen(), 'reveal');
+  assert.equal((await roundState()).word, r0.word);
+  await page.click('#unknownBtn');
+  assert.equal(await screen(), 'pass', 'po „Nie znam hasła” wraca ekran podania');
+  const r1 = await roundState();
+  assert.notEqual(r1.word, r0.word, 'nowe hasło');
+  assert.equal(r1.idx, 0, 'karty od pierwszego gracza');
+  assert.equal(r1.redraws, 1);
+  assert.equal(r1.impostors.length, 1);
+  assert.ok((await text()).includes('Nowe hasło!'), 'komunikat o nowym haśle');
+  assert.ok((await text()).includes(names3[0]));
+  const usedNow = await page.evaluate(() => JSON.parse(localStorage.getItem('impostor.dane.v1')).used);
+  assert.ok(usedNow.includes(`${r0.catId}|${r0.word.toLocaleLowerCase('pl')}`), 'pominięte hasło nie wróci od razu');
+  await noOverflow('pass'); await shot('10-nowe-haslo');
+  await round(names3, 1, 'category');
+  console.log('✓ „Nie znam hasła”: nowe hasło, nowe role, wszyscy od nowa');
 
   // --- Powrót do ustawień: 10 graczy, 3 impostorów, „tylko napis”, wybrane kategorie ---
   await sleep(LOCK);
@@ -303,6 +358,49 @@ async function setSettings({ mode, cats = [], imps, view }) {
   assert.deepEqual(strip(restored), strip(JSON.parse(before)), 'import odtworzył te same słowa');
   await ctx2.close();
   console.log('✓ eksport do pliku i import na „innym telefonie”');
+
+  // --- Telefon z danymi z poprzedniej wersji: baza aktualizuje się sama ---
+  const ctx3 = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const p3 = await ctx3.newPage();
+  p3.on('pageerror', (e) => errors.push(String(e)));
+  await p3.goto(BASE);
+  await p3.evaluate(async () => {
+    const { LEGACY_V1 } = await import('./js/words-v1.js');
+    const cats = JSON.parse(JSON.stringify(LEGACY_V1));
+    const zw = cats.find((c) => c.id === 'zwierzeta');
+    zw.words = zw.words.filter((w) => w.w !== 'Kot');
+    zw.words.find((w) => w.w === 'Pies').h = 'Mój Burek';
+    cats.push({ id: 'cx', name: 'Znajomi', words: [{ w: 'Wesele' }] });
+    localStorage.setItem('impostor.dane.v1', JSON.stringify({
+      v: 1, players: ['Ala', 'Ela', 'Ola'], used: ['transport|autobus'], round: null,
+      settings: { catMode: 'selected', selected: ['zwierzeta', 'cx'], impostors: 1, impostorView: 'hint' },
+      categories: cats,
+    }));
+  });
+  await p3.reload();
+  const up = await p3.evaluate(() => JSON.parse(localStorage.getItem('impostor.dane.v1')));
+  const w3 = (cat, w) => up.categories.find((c) => c.id === cat).words.find((x) => x.w === w);
+  assert.equal(up.base, 2);
+  assert.equal(up.categories.length, 16, '15 gotowych + własna');
+  assert.ok(up.categories.some((c) => c.name === 'Humor 18+') && up.categories.some((c) => c.name === 'Postacie z filmów i bajek'));
+  assert.notEqual(w3('transport', 'Autobus').h, 'Przystanek', 'nowa podpowiedź');
+  assert.equal(w3('zwierzeta', 'Pies').h, 'Mój Burek', 'zmiana gracza zostaje');
+  assert.equal(w3('zwierzeta', 'Kot'), undefined, 'usunięte słowo nie wraca');
+  assert.ok(w3('zwierzeta', 'Leniwiec'), 'nowe słowo');
+  assert.deepEqual(up.categories.find((c) => c.id === 'cx').words, [{ w: 'Wesele' }]);
+  assert.deepEqual(up.players, ['Ala', 'Ela', 'Ola']);
+  assert.deepEqual(up.settings.selected, ['zwierzeta', 'cx']);
+  assert.deepEqual(up.used, ['transport|autobus']);
+  // „Uzupełnij gotowe słowa” przywraca usunięte słowo.
+  await p3.click('[data-act="go"][data-to="words"]');
+  await p3.click('[data-act="restoreBuiltin"]');
+  assert.ok((await p3.locator('#app').innerText()).includes('Dodano 1 słowo'));
+  // Kolejne otwarcie niczego już nie zmienia.
+  const once = await p3.evaluate(() => localStorage.getItem('impostor.dane.v1'));
+  await p3.reload();
+  assert.equal(await p3.evaluate(() => localStorage.getItem('impostor.dane.v1')), once);
+  await ctx3.close();
+  console.log('✓ aktualizacja gotowej bazy na telefonie z danymi z poprzedniej wersji');
 
   // --- Offline (service worker) ---
   await page.goto(BASE);

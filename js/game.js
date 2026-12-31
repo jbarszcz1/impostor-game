@@ -45,14 +45,20 @@ export function validatePlayerName(name, players) {
   return null;
 }
 
-/** Kategorie, z których można losować przy danych ustawieniach (tylko niepuste). */
+/** Kategoria dla dorosłych: ma „18+” w nazwie (np. „Humor 18+”). */
+export const isAdult = (category) => /18\+/.test(category.name);
+
+/**
+ * Kategorie, z których można losować przy danych ustawieniach (tylko niepuste).
+ * W trybie „Losowo” z ustawieniem skipAdult pomija kategorie 18+.
+ */
 export function eligibleCategories(categories, settings) {
   const nonEmpty = categories.filter((c) => c.words.length > 0);
   if (settings.catMode === 'selected') {
     const sel = new Set(settings.selected || []);
     return nonEmpty.filter((c) => sel.has(c.id));
   }
-  return nonEmpty;
+  return settings.skipAdult ? nonEmpty.filter((c) => !isAdult(c)) : nonEmpty;
 }
 
 export const usedKey = (catId, word) => `${catId}|${key(word)}`;
@@ -60,19 +66,25 @@ export const usedKey = (catId, word) => `${catId}|${key(word)}`;
 /**
  * Losuje kategorię (równomiernie spośród tych, które mają jeszcze niewykorzystane słowa),
  * a potem słowo z niej. Gdy pula się wyczerpie, zaczyna od nowa.
+ * `avoid` (klucz usedKey) to słowo, którego nie wolno wylosować, np. hasło, którego
+ * ktoś nie znał.
  * Zwraca { category, word, used } (used = nowa lista wykorzystanych kluczy) albo null.
  */
-export function pickWord(categories, settings, used = []) {
+export function pickWord(categories, settings, used = [], avoid = null) {
   const cats = eligibleCategories(categories, settings);
   if (cats.length === 0) return null;
+  // Pominięte hasło liczy się jako wykorzystane, więc nie wróci od razu.
   let usedSet = new Set(used);
+  if (avoid) usedSet.add(avoid);
   const fresh = (c) => c.words.filter((w) => !usedSet.has(usedKey(c.id, w.w)));
   let withFresh = cats.filter((c) => fresh(c).length > 0);
   if (withFresh.length === 0) {
     // Pula z tych kategorii wyczerpana: zapominamy tylko ich słowa.
     const poolIds = new Set(cats.map((c) => c.id));
     usedSet = new Set([...usedSet].filter((k) => !poolIds.has(k.split('|')[0])));
-    withFresh = cats;
+    if (avoid) usedSet.add(avoid);
+    withFresh = cats.filter((c) => fresh(c).length > 0);
+    if (withFresh.length === 0) return null; // w puli jest tylko słowo, którego unikamy
   }
   const category = withFresh[randInt(withFresh.length)];
   const options = fresh(category);
@@ -101,6 +113,8 @@ export function checkCanStart(players, settings, categories) {
     if (sel.every((c) => c.words.length === 0)) return 'Zaznaczone kategorie są puste. Dodaj do nich słowa albo zaznacz inne kategorie.';
   } else if (categories.every((c) => c.words.length === 0)) {
     return 'Wszystkie kategorie są puste. Dodaj słowa w „Słowa i kategorie”.';
+  } else if (eligibleCategories(categories, settings).length === 0) {
+    return 'Słowa są tylko w kategoriach 18+. Wyłącz w ustawieniach „Bez kategorii 18+” albo dodaj słowa do innych kategorii.';
   }
   return null;
 }
@@ -217,4 +231,108 @@ export function mergeCategories(current, incoming, mode) {
     addWords(target, inc.words);
   }
   return result;
+}
+
+// ===================== GOTOWA BAZA SŁÓW: AKTUALIZACJE =====================
+//
+// W zapisie na telefonie słowo z gotowej bazy, którego gracz nie zmieniał, ma znacznik
+// b: 1. Takiemu słowu nowa wersja gry może poprawić podpowiedź albo je usunąć.
+// Słowa dodane lub zmienione przez gracza nie mają znacznika i zostają bez zmian.
+// state.seen (klucze usedKey) i state.seenCats (id kategorii) pamiętają, co z gotowej
+// bazy już kiedyś trafiło na telefon, więc słowo lub kategoria usunięta przez gracza
+// nie wraca przy kolejnej aktualizacji. state.base to wersja ostatnio wgranej bazy.
+
+const builtinCopy = (w) => (w.h ? { w: w.w, h: w.h, b: 1 } : { w: w.w, b: 1 });
+
+/** Nazwa kategorii, której jeszcze nie ma (np. „Humor 18+ (2)”). */
+function freeName(categories, name) {
+  const taken = new Set(categories.map((c) => key(c.name)));
+  if (!taken.has(key(name))) return name;
+  for (let i = 2; ; i++) {
+    const suffix = ` (${i})`;
+    const n = name.slice(0, MAX_CATEGORY - suffix.length).trimEnd() + suffix;
+    if (!taken.has(key(n))) return n;
+  }
+}
+
+/**
+ * Wgrywa nową wersję gotowej bazy do zapisanych danych (zmienia `state`).
+ * `legacy` to baza z wersji 1: tamte zapisy nie mają znaczników, więc niezmienione
+ * słowa rozpoznajemy po podpowiedzi z tamtej bazy.
+ * Zwraca true, gdy coś zmieniono; ponowne wywołanie dla tej samej wersji nic nie robi.
+ */
+export function upgradeBuiltin(state, builtin, version, legacy = []) {
+  if ((state.base || 0) >= version) return false;
+  const seen = new Set(state.seen || []);
+  const seenCats = new Set(state.seenCats || []);
+  if (!state.base) {
+    for (const lc of legacy) {
+      seenCats.add(lc.id);
+      const oldHint = new Map(lc.words.map((w) => [key(w.w), w.h || '']));
+      for (const w of lc.words) seen.add(usedKey(lc.id, w.w));
+      const c = state.categories.find((x) => x.id === lc.id);
+      for (const w of c ? c.words : []) {
+        if (oldHint.get(key(w.w)) === (w.h || '')) w.b = 1;
+      }
+    }
+  }
+  for (const bc of builtin) {
+    let c = state.categories.find((x) => x.id === bc.id);
+    if (!c) {
+      // Kategoria usunięta przez gracza nie wraca; nowa kategoria trafia na koniec listy.
+      if (seenCats.has(bc.id)) continue;
+      c = { id: bc.id, name: freeName(state.categories, bc.name), words: [] };
+      state.categories.push(c);
+    }
+    seenCats.add(bc.id);
+    const fresh = new Map(bc.words.map((w) => [key(w.w), w]));
+    // Niezmienione gotowe słowa: nowa podpowiedź albo usunięcie, gdy zniknęły z bazy.
+    c.words = c.words.filter((w) => !w.b || fresh.has(key(w.w)));
+    c.words = c.words.map((w) => (w.b ? builtinCopy(fresh.get(key(w.w))) : w));
+    // Nowe słowa z bazy, których na tym telefonie jeszcze nigdy nie było.
+    const have = new Set(c.words.map((w) => key(w.w)));
+    for (const w of bc.words) {
+      const k = usedKey(bc.id, w.w);
+      if (!have.has(key(w.w)) && !seen.has(k)) {
+        c.words.push(builtinCopy(w));
+        have.add(key(w.w));
+      }
+      seen.add(k);
+    }
+  }
+  state.seen = [...seen];
+  state.seenCats = [...seenCats];
+  state.base = version;
+  return true;
+}
+
+/**
+ * „Uzupełnij gotowe słowa”: dopisuje brakujące gotowe kategorie i słowa, także te
+ * wcześniej usunięte. Słów zmienionych przez gracza nie rusza. Zmienia `state`,
+ * zwraca liczbę dodanych słów.
+ */
+export function restoreBuiltin(state, builtin) {
+  const seen = new Set(state.seen || []);
+  const seenCats = new Set(state.seenCats || []);
+  let added = 0;
+  for (const bc of builtin) {
+    let c = state.categories.find((x) => x.id === bc.id)
+      || state.categories.find((x) => key(x.name) === key(bc.name));
+    if (!c) {
+      c = { id: bc.id, name: bc.name, words: [] };
+      state.categories.push(c);
+    }
+    seenCats.add(bc.id);
+    const have = new Set(c.words.map((w) => key(w.w)));
+    for (const w of bc.words) {
+      seen.add(usedKey(bc.id, w.w));
+      if (have.has(key(w.w))) continue;
+      c.words.push(builtinCopy(w));
+      have.add(key(w.w));
+      added++;
+    }
+  }
+  state.seen = [...seen];
+  state.seenCats = [...seenCats];
+  return added;
 }

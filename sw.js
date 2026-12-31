@@ -12,6 +12,7 @@ const FILES = [
   './js/game.js',
   './js/storage.js',
   './js/words.js',
+  './js/words-v1.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
